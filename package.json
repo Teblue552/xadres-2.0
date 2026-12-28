@@ -1,0 +1,9 @@
+{
+  "name": "xadrez-online",
+  "version": "1.0.0",
+  "description": "Servidor do Xadrez do meu jeito (jogo + salas online)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}

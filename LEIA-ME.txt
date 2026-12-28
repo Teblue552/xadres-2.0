@@ -1,0 +1,43 @@
+XADREZ DO MEU JEITO - SERVIDOR ONLINE
+=====================================
+
+O que tem aqui
+- server.js ........ o servidor (cria as salas e liga os dois jogadores)
+- public/ .......... o jogo (o mesmo que você já tem, com o modo "Online (amigo)")
+- package.json, render.yaml ... configuração para o servidor subir sozinho
+
+Como jogar (depois de colocar no ar)
+1) Você e seu amigo abrem o link do seu servidor no celular ou no computador.
+2) Jogar > em "Adversário" escolha "Online (amigo)" > toque num Mundo (1, 2 ou 4).
+3) Quem tocar em "Criar sala" recebe um código de 4 letras e um link. Mande para o amigo.
+4) O amigo abre o link (ou digita o código em "Entrar na sala"). A partida começa: quem criou joga de Brancas.
+5) No fim aparece "Revanche": se os dois aceitarem, as cores trocam.
+
+Regras do modo online
+- Funciona nos Mundos 1, 2 e 4.
+- As peças da classe The Chess (The Chess, 66666, 4 All e The King) NÃO entram no online. Elas só jogam contra o bot ou contra "Outra pessoa" no mesmo aparelho.
+- Partidas online não dão XP, missões, maestria nem desbloqueios.
+- Se a internet cair, é só reabrir o link com o mesmo código: o jogo volta de onde parou.
+
+COLOCAR NO AR DE GRAÇA (Render) - passo a passo
+1) Crie uma conta grátis no GitHub (github.com) e um repositório novo (botão "New").
+2) Nesse repositório: "Add file" > "Upload files" e arraste TUDO desta pasta (server.js, package.json, render.yaml, .gitignore e a pasta public). Clique em "Commit changes".
+3) Crie uma conta grátis em render.com e conecte o GitHub.
+4) No Render: "New" > "Web Service" > escolha o repositório. Se pedir, use:
+     Build Command: npm install
+     Start Command: npm start
+     Instance Type: Free
+   (ou "New" > "Blueprint", que lê o render.yaml sozinho)
+5) Quando terminar, o Render mostra o endereço, tipo https://xadrez-online.onrender.com . Esse é o link do jogo para você e seus amigos.
+
+Observações do plano grátis do Render
+- Depois de uns 15 minutos sem ninguém jogar o servidor "dorme". Na próxima visita ele leva cerca de 1 minuto para acordar. Dica: abra o link uns minutos antes de jogar.
+- As salas ficam na memória: se o servidor reiniciar, as partidas em andamento se perdem.
+
+TESTAR NO SEU COMPUTADOR (opcional)
+1) Instale o Node.js (nodejs.org).
+2) Abra um terminal nesta pasta e rode:  npm install   e depois:  npm start
+3) Abra http://localhost:3000 . Amigos na mesma rede Wi-Fi podem abrir http://IP-DO-SEU-COMPUTADOR:3000
+
+Se o jogo estiver hospedado em outro lugar (ex.: Netlify) e só o servidor aqui
+- Na tela "Online", abra "Servidor" e cole o endereço do servidor (ex.: https://xadrez-online.onrender.com).
