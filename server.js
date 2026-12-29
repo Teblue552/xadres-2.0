@@ -5,7 +5,7 @@ const path = require("path");
 const { WebSocketServer } = require("ws");
 
 const PORT = process.env.PORT || 3000;
-const PUB = __dirname;
+const PUB = path.join(__dirname, "public");
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json",
   ".webmanifest": "application/manifest+json", ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8"
@@ -79,7 +79,10 @@ wss.on("connection", ws => {
           if (pl.ws && pl.ws !== ws) { try { pl.ws.room = null; pl.ws.close(); } catch (e) {} }
           pl.ws = ws; pl.on = true; ws.room = room; ws.color = c; room.t = Date.now();
           send(ws, { t: "rejoined", color: c, world: room.world, code });
-          if (room.last) send(ws, room.last);
+          // só reenvia o tabuleiro se o jogador estiver atrasado (quem voltou com mais lances que o servidor não é sobrescrito)
+          const upToDate = typeof m.hn === "number" && m.hn >= 0 && m.hn >= (room.hn || 0);
+          if (room.last && !upToDate) send(ws, room.last);
+          else if (!room.last && c === "w" && room.p.b) send(ws, { t: "ready", color: "w", world: room.world, code });
           const o = room.p[other(c)];
           if (o && o.on) send(o.ws, { t: "peer", s: "back" });
           return;
@@ -100,16 +103,18 @@ wss.on("connection", ws => {
 
     if (m.t === "state") {
       room.last = typeof raw === "string" ? raw : raw.toString();
+      room.hn = Number.isInteger(m.hn) ? m.hn : 0;
       if (peer && peer.on) send(peer.ws, room.last);
       return;
     }
+    if (m.t === "sync") { if (peer && peer.on) send(peer.ws, { t: "sync" }); return; }
     if (m.t === "resign") { if (peer && peer.on) send(peer.ws, { t: "resign", from: ws.color }); return; }
     if (m.t === "rematch") {
       room.rem[ws.color] = true;
       if (room.rem.w && room.rem.b) {
         room.rem = { w: false, b: false };
         const a = room.p.w, b = room.p.b;
-        room.p.w = b; room.p.b = a; room.last = null;
+        room.p.w = b; room.p.b = a; room.last = null; room.hn = 0;
         if (a && a.ws) a.ws.color = "b";
         if (b && b.ws) b.ws.color = "w";
         send(room.p.w.ws, { t: "rematch-go", color: "w" });

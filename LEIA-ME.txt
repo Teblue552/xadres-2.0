@@ -13,11 +13,18 @@ Como jogar (depois de colocar no ar)
 4) O amigo abre o link (ou digita o código em "Entrar na sala"). A partida começa: quem criou joga de Brancas.
 5) No fim aparece "Revanche": se os dois aceitarem, as cores trocam.
 
+SALVAR O PROGRESSO
+- O progresso (peças desbloqueadas, vitórias, maestrias) fica salvo no navegador de cada pessoa, neste aparelho.
+- No menu inicial, toque em "Progresso": copie o código (ou baixe o arquivo) e guarde. Para recuperar ou passar para outro aparelho, abra "Progresso", cole o código em "Carregar" e escolha "Juntar com o meu" ou "Substituir o meu".
+- Dica: instalar o jogo na tela inicial (ver abaixo) ajuda o navegador a não apagar os dados.
+
 Regras do modo online
 - Funciona nos Mundos 1, 2 e 4.
 - As peças da classe The Chess (The Chess, 66666, 4 All e The King) NÃO entram no online. Elas só jogam contra o bot ou contra "Outra pessoa" no mesmo aparelho.
 - Partidas online não dão XP, missões, maestria nem desbloqueios.
-- Se a internet cair, é só reabrir o link com o mesmo código: o jogo volta de onde parou.
+- Se a internet cair, o jogo tenta reconectar sozinho (aparece 🟡 reconectando). Lances feitos sem internet são enviados quando voltar. Se fechar a página, abra o link e digite o mesmo código em "Entrar na sala": o jogo volta de onde parou.
+- Se o tabuleiro dos dois parecer diferente, toque em "Ressincronizar" (embaixo do tabuleiro): ele pede o tabuleiro atualizado ao amigo.
+- O jogo só conecta quando aberto pelo link do servidor. Dentro do Claude (pré-visualização) o online não funciona.
 
 COLOCAR NO AR DE GRAÇA (Render) - passo a passo
 1) Crie uma conta grátis no GitHub (github.com) e um repositório novo (botão "New").
