@@ -111,8 +111,8 @@ aside{width:min(100%,560px);background:#120b0ceb;border-radius:12px}
 <body>
 <div id="menu">
 <header id="logo"><h1>CHESS<small>THE FORBIDDEN GAME</small></h1><p id="lvl"></p></header>
-<nav id="home"><button id="play" class="on">Jogar</button><button id="col">Coleção</button><button id="mis">Missões</button><button id="mast">Maestrias</button><button id="skin">Skins</button><button id="chess">The Chess</button></nav>
-<section id="panel"><div id="worlds" hidden><label>Adversário: <select id="opp"><option value="1">Bot fácil</option><option value="2" selected>Bot médio</option><option value="3">Bot difícil</option><option value="4">Bot impossível</option><option value="0">Outra pessoa</option><option value="online">Online (amigo)</option></select></label>
+<nav id="home"><button id="play" class="on">Jogar</button><button id="col">Coleção</button><button id="mis">Missões</button><button id="mast">Maestrias</button><button id="skin">Skins</button><button id="chess">The Chess</button><button id="prog">Progresso</button></nav>
+<section id="panel"><div id="worlds" hidden><label>Adversário: <select id="opp"><option value="1">Bot fácil</option><option value="2" selected>Bot médio</option><option value="3">Bot difícil</option><option value="4">Bot impossível</option><option value="0">Outra pessoa</option><option value="online">Online (amigo)</option></select></label><p id="olhint" hidden>🌐 Online: toque num Mundo (1, 2 ou 4) para criar ou entrar numa sala.</p>
 <button class="a" id="w1">Mundo 1</button><button class="a" id="w2">Mundo 2</button><button class="a" id="w3">Mundo 3</button><button class="a" id="w4">Mundo 4</button><button class="a" id="w5">❄ Mundo 5</button><button class="a" id="w6" hidden>🔥 Mundo 6</button><label style="display:block;margin:6px 0;font-size:14px"><input type="checkbox" id="usem"> Usar maestria anterior no Mundo 4 (as peças já começam evoluídas)</label><div id="draft" hidden></div></div><div id="book" hidden></div></section>
 </div>
 <div id="wind" role="status" hidden></div>
@@ -830,14 +830,17 @@ function lastBreath(s){const kg=b.flat().find(q=>q&&q.t==="K"&&q.rk&&q.s===s&&(q
 
 // ===================== MODO ONLINE (amigo) =====================
 var ONL=false,MY="w",RCV=false;
-let WS=null,CODE="",PID="",olWorld=1,olTry=0,olRem=false;
+let WS=null,CODE="",PID="",olWorld=1,olTry=0,olStarted=false,olQueue=null,olPeer=true,olSt="off";
 try{PID=sessionStorage.getItem("xadrez-pid")||"";if(!PID){PID=Math.random().toString(36).slice(2)+Date.now().toString(36);sessionStorage.setItem("xadrez-pid",PID)}}catch(e){PID=Math.random().toString(36).slice(2)}
+const olOnClaude=()=>/claude|anthropic/i.test(location.hostname);
 const olSrv=()=>{let u="";try{u=(localStorage.getItem("xadrez-srv")||"").trim()}catch(e){}if(!u&&location.protocol.indexOf("http")===0)u=location.origin;return u};
 const olWs=u=>{u=u.trim().replace(/\/+$/,"");if(!/^wss?:\/\//i.test(u))u=/^http/i.test(u)?u.replace(/^http/i,"ws"):"wss://"+u;return u+"/ws"};
-const olSend=o=>{if(WS&&WS.readyState===1)try{WS.send(JSON.stringify(o))}catch(e){}};
+const olSend=o=>{if(WS&&WS.readyState===1){try{WS.send(JSON.stringify(o));return true}catch(e){}}return false};
 function olBox(html){const x=el("ring");x.hidden=false;x.innerHTML=html;return x}
 function olBtn(box,text,fn){const x=document.createElement("button");x.className="a";x.textContent=text;x.onclick=fn;box.appendChild(x);return x}
+function olStat(s){if(s)olSt=s;const e=el("onst");if(!e)return;e.textContent=(olSt==="ok"?"🟢 conectado":olSt==="re"?"🟡 reconectando...":"🔴 sem conexão")+(olSt==="ok"?(olPeer?" · amigo 🟢":" · amigo 🔴 (saiu)"):"")}
 function olOpen(w,code){
+ if(olOnClaude()){const bx=olBox('<h2>Online</h2><p>Você abriu o jogo dentro do Claude, e aqui a internet do jogo é bloqueada. O modo online só funciona no link do seu servidor (o endereço do Render, por exemplo). Abra o jogo por esse link e tente de novo.</p>');olBtn(bx,"Voltar",()=>{bx.hidden=true});return}
  if(![1,2,4].includes(w)){const bx=olBox('<h2>Online</h2><p>O modo online funciona nos Mundos 1, 2 e 4.</p>');olBtn(bx,"Voltar",()=>{bx.hidden=true});return}
  olWorld=w;const bx=olBox(`<h2>Jogar online com um amigo</h2><p>Mundo ${w}. As peças da classe The Chess não entram no modo online: elas só jogam contra o bot ou contra outra pessoa no mesmo aparelho. Os desbloqueios também não contam aqui.</p>
  <p><input id="olcode" maxlength="6" placeholder="Código da sala" value="${code||""}" style="font:700 22px monospace;text-align:center;text-transform:uppercase;width:9em;padding:8px;border-radius:10px"></p>
@@ -848,32 +851,40 @@ function olOpen(w,code){
  olBtn(bx,"Cancelar",()=>{olClose();bx.hidden=true});
 }
 function olMsgTxt(t){const m=el("olmsg");if(m)m.textContent=t}
+function olHook(ws,onopen){
+ ws.onopen=()=>{olTry=0;olStat("ok");onopen&&onopen();ws._hb=setInterval(()=>olSend({t:"ping"}),20000)};
+ ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}try{olMsg(m)}catch(err){console.error(err);el("jester").textContent="Erro ao sincronizar. Toque em Ressincronizar."}};
+ ws.onerror=()=>{};
+}
 function olConnect(cb){
  const sv=el("olsrv")?el("olsrv").value.trim():olSrv();if(!sv){olMsgTxt("Informe o endereço do servidor (em Servidor).");return}
  try{localStorage.setItem("xadrez-srv",sv)}catch(e){}
- olMsgTxt("Conectando...");olClose(true);let ws;try{ws=new WebSocket(olWs(sv))}catch(e){olMsgTxt("Endereço do servidor inválido.");return}
- WS=ws;let opened=false;
- ws.onopen=()=>{opened=true;olTry=0;cb&&cb();ws._hb=setInterval(()=>olSend({t:"ping"}),20000)};
- ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}olMsg(m)};
- ws.onerror=()=>{};
- ws.onclose=()=>{clearInterval(ws._hb);if(WS!==ws)return;if(!opened){olMsgTxt("Não consegui conectar ao servidor. Confira o endereço e tente de novo (servidores grátis podem levar 1 minuto para acordar).");return}
-  if(CODE&&(ONL||ws._wait)&&olTry<8){olTry++;el("jester").textContent="Conexão perdida. Reconectando...";setTimeout(()=>{if(WS===ws||!WS)olConnect2()},Math.min(1000*olTry,5000))}}
- ws._wait=true;
+ olMsgTxt("Conectando... (se o servidor estava dormindo, pode levar 1 minuto)");olClose(true);let ws;try{ws=new WebSocket(olWs(sv))}catch(e){olMsgTxt("Endereço do servidor inválido.");return}
+ WS=ws;let opened=false;olHook(ws,()=>{opened=true;cb&&cb()});
+ ws.onclose=()=>{clearInterval(ws._hb);if(WS!==ws)return;olStat("off");
+  if(!opened){olMsgTxt("Não consegui conectar ao servidor. Confira o endereço e tente de novo.");return}
+  if(CODE)olRetry()}
 }
-function olConnect2(){const sv=olSrv();let ws;try{ws=new WebSocket(olWs(sv))}catch(e){return}WS=ws;let opened=false;
- ws.onopen=()=>{opened=true;olTry=0;olSend({t:"join",code:CODE,pid:PID,rejoin:1});ws._hb=setInterval(()=>olSend({t:"ping"}),20000)};
- ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}olMsg(m)};
- ws.onerror=()=>{};ws.onclose=()=>{clearInterval(ws._hb);if(WS!==ws)return;if(ONL&&olTry<8){olTry++;setTimeout(()=>{if(WS===ws)olConnect2()},Math.min(1000*olTry,5000))}}}
-function olClose(keep){if(WS){const w=WS;WS=null;try{w.onclose=null;w.close()}catch(e){}}if(!keep){ONL=false;CODE="";olTry=0}}
+function olRetry(){if(!CODE||olTry>=40)return;olTry++;olStat("re");setTimeout(()=>{if(!WS||WS.readyState>1)olConnect2()},Math.min(1000*olTry,5000))}
+function olConnect2(){if(WS&&WS.readyState<=1)return;const sv=olSrv();let ws;try{ws=new WebSocket(olWs(sv))}catch(e){return}
+ if(WS){try{WS.onclose=null;WS.close()}catch(e){}}WS=ws;olStat("re");
+ olHook(ws,()=>olSend({t:"join",code:CODE,pid:PID,rejoin:1,hn:olStarted?history.length:-1}));
+ ws.onclose=()=>{clearInterval(ws._hb);if(WS!==ws)return;olStat("off");olRetry()}}
+function olClose(keep){if(WS){const w=WS;WS=null;try{w.onclose=null;w.close()}catch(e){}}if(!keep){ONL=false;CODE="";olTry=0;olStarted=false;olQueue=null;olSt="off"}}
+function olWake(){if((ONL||CODE)&&(!WS||WS.readyState>1)){olTry=0;olConnect2()}}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)olWake()});addEventListener("online",olWake);setInterval(olWake,4000);
 function olBar(){let bar=el("onbar");if(!bar){bar=document.createElement("div");bar.id="onbar";bar.style.cssText="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin:8px 0";el("g").insertAdjacentElement("afterend",bar)}
- bar.innerHTML=`<b>Sala ${CODE}</b> · você joga de ${MY==="w"?"Brancas":"Pretas"}`;olBtn(bar,"Desistir",()=>{if(over)return;olSend({t:"resign"});olResign(MY)});olBtn(bar,"Sair da sala",olLeave)}
-function olLeave(){olClose();const bar=el("onbar");if(bar)bar.remove();flipped=false;el("ring").hidden=true;el("level").value=el("opp").value==="online"?"2":el("opp").value;el("tomenu").onclick()}
+ bar.innerHTML=`<b>Sala ${CODE}</b> · você joga de ${MY==="w"?"Brancas":"Pretas"} · <span id="onst"></span>`;
+ olBtn(bar,"Ressincronizar",()=>{olSend({t:"sync"});el("jester").textContent="Pedi o tabuleiro atualizado ao seu amigo..."});
+ olBtn(bar,"Desistir",()=>{if(over)return;olSend({t:"resign"});olResign(MY)});olBtn(bar,"Sair da sala",olLeave);olStat()}
+function olLeave(){olClose();const bar=el("onbar");if(bar)bar.remove();flipped=false;el("ring").hidden=true;el("opp").value="2";el("level").value="2";el("tomenu").onclick()}
 function olResign(who){if(over)return;over=`${team(other(who))} vencem por desistência`;try{fx("win")}catch(e){}draw()}
 function olState(init){return{t:"state",init:!!init,world,NR,NC,COFF,ROFF,TOFF,BOFF,ROWO,COLO,b:b.map(l=>l.map(q=>q&&{...q})),last,turn,ep,over,quiet,dead,unlock,witch,summoned,fz:b.flat().indexOf(frozen),cap:game.cap,hn:history.length,h:history[history.length-1]||""}}
-function olSendState(init){try{olSend(olState(init))}catch(e){}}
+function olSendState(init){let st;try{st=olState(init)}catch(e){return}if(!olSend(st))olQueue=st;else olQueue=null}
 function olApply(st,full){
+ if(!full&&st.hn&&st.hn<=history.length&&st.turn===turn)return;
  RCV=true;try{
- if(full){world=st.world;ONL=true;el("level").value="0";el("menu").hidden=true;el("draft").hidden=true;el("ring").hidden=true;
+ if(full){world=st.world;ONL=true;olStarted=true;el("level").value="0";el("menu").hidden=true;el("draft").hidden=true;el("ring").hidden=true;
   setWorldArt(world===5?5:world===6?6:0);document.body.classList.toggle("w5",world===5);document.body.classList.toggle("w6",world===6);
   clearTimeout(timer);history=[];snaps=[];seen={};resultShown=false;animDone=null;over="";aiming=arming=false;game={cap:{w:0,b:0},spec:0,gained:[]};windMsg="";flipped=(MY==="b");olBar()}
  NR=st.NR;NC=st.NC;COFF=st.COFF;ROFF=st.ROFF;TOFF=st.TOFF;BOFF=st.BOFF;ROWO=st.ROWO;COLO=st.COLO;
@@ -885,24 +896,60 @@ function olApply(st,full){
  try{fx(over?"win":inCheck(turn)?"check":"move")}catch(e){}
  el("jester").textContent=st.h||"";draw()}finally{RCV=false}}
 function olMsg(m){
- if(m.t==="created"){CODE=m.code;MY="w";ONL=false;const bx=olBox(`<h2>Sala criada</h2><p>Envie este código ao seu amigo:</p><p style="font:900 44px monospace;letter-spacing:.2em">${m.code}</p><p>Ou mande o link:<br><small id="ollink"></small></p><p>Aguardando o amigo entrar...</p>`);
+ if(m.t==="created"){CODE=m.code;MY="w";ONL=false;olStarted=false;const bx=olBox(`<h2>Sala criada</h2><p>Envie este código ao seu amigo:</p><p style="font:900 44px monospace;letter-spacing:.2em">${m.code}</p><p>Ou mande o link:<br><small id="ollink"></small></p><p>Aguardando o amigo entrar...</p>`);
   const lk=location.protocol.indexOf("http")===0?location.origin+location.pathname+"?sala="+m.code:"";el("ollink").textContent=lk;
   if(navigator.share&&lk)olBtn(bx,"Compartilhar",()=>navigator.share({title:"Xadrez do meu jeito",text:"Vem jogar xadrez comigo! Código: "+m.code,url:lk}).catch(()=>{}));
   olBtn(bx,"Cancelar",()=>{olClose();bx.hidden=true})}
  else if(m.t==="ready"){CODE=m.code;MY=m.color;ONL=true;olWorld=m.world;world=m.world;el("level").value="0";
-  if(MY==="w"){el("ring").hidden=true;begin();olBar();flipped=false;olSendState(true);el("jester").textContent="Seu amigo entrou! Você joga de Brancas."}
-  else{olBox("<h2>Conectado!</h2><p>Aguardando o início da partida...</p>");flipped=true}}
- else if(m.t==="rejoined"){CODE=m.code;MY=m.color;ONL=true;world=m.world;el("level").value="0";el("jester").textContent="Reconectado."}
- else if(m.t==="state"){olApply(m,m.init||!el("onbar"))}
+  if(MY==="w"){if(olStarted){olSendState(true)}else{el("ring").hidden=true;olStarted=true;begin();olBar();flipped=false;olSendState(true);el("jester").textContent="Seu amigo entrou! Você joga de Brancas."}}
+  else if(!olStarted){olBox("<h2>Conectado!</h2><p>Aguardando o início da partida...</p>");flipped=true}}
+ else if(m.t==="rejoined"){CODE=m.code;MY=m.color;ONL=true;world=m.world;el("level").value="0";olStat("ok");el("jester").textContent="Reconectado.";if(olQueue){olSend(olQueue);olQueue=null}}
+ else if(m.t==="state"){if(olQueue&&!m.init&&(m.hn||0)<=olQueue.hn)return;olApply(m,m.init||m.full||!el("onbar"))}
+ else if(m.t==="sync"){olSendState(true)}
  else if(m.t==="resign"){olResign(m.from)}
- else if(m.t==="peer"){el("jester").textContent=m.s==="left"?"Seu amigo desconectou. Ele pode voltar pelo mesmo código.":"Seu amigo voltou."}
+ else if(m.t==="peer"){olPeer=m.s!=="left";olStat();el("jester").textContent=m.s==="left"?"Seu amigo desconectou. Ele pode voltar pelo mesmo código.":"Seu amigo voltou."}
  else if(m.t==="rematch"){el("jester").textContent="Seu amigo quer revanche!"}
- else if(m.t==="rematch-go"){olRem=false;MY=m.color;flipped=(MY==="b");el("ring").hidden=true;if(MY==="w"){el("level").value="0";begin();olBar();flipped=false;olSendState(true)}else olBox("<h2>Revanche!</h2><p>Aguardando o início...</p>")}
+ else if(m.t==="rematch-go"){MY=m.color;flipped=(MY==="b");el("ring").hidden=true;olStarted=false;if(MY==="w"){el("level").value="0";olStarted=true;begin();olBar();flipped=false;olSendState(true)}else olBox("<h2>Revanche!</h2><p>Aguardando o início...</p>")}
  else if(m.t==="err"){olMsgTxt(m.msg||"Erro.");if(m.fatal){olClose()}}
 }
-function onlineResult(){const mm=over.match(/(Brancas|Pretas) vencem/),w=mm?(mm[1]==="Brancas"?"w":"b"):null;ask(!w?"Empate":w===MY?"Vitória!":"Derrota",[["Revanche",()=>{olSend({t:"rematch"});olRem=true;const b=el("ring").querySelector("button");if(b)b.textContent="Aguardando seu amigo..."}],["Sair da sala",olLeave]])}
+function onlineResult(){const mm=over.match(/(Brancas|Pretas) vencem/),w=mm?(mm[1]==="Brancas"?"w":"b"):null;ask(!w?"Empate":w===MY?"Vitória!":"Derrota",[["Revanche",()=>{olSend({t:"rematch"});const b=el("ring").querySelector("button");if(b)b.textContent="Aguardando seu amigo..."}],["Sair da sala",olLeave]])}
 const _olNext=next;next=function(f){_olNext(f);if(ONL&&!RCV)olSendState()};
+el("opp").addEventListener("change",()=>{el("olhint").hidden=el("opp").value!=="online"});
 try{const q=new URLSearchParams(location.search).get("sala");if(q)setTimeout(()=>olOpen(1,q.toUpperCase()),600)}catch(e){}
+// ===================== SALVAR / CARREGAR PROGRESSO =====================
+let reloadPage=()=>{try{location.reload()}catch(e){}};
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+const b64e=t=>btoa(unescape(encodeURIComponent(t))),b64d=t=>decodeURIComponent(escape(atob(t)));
+const saveCode=()=>"XADREZ1:"+b64e(JSON.stringify({v:1,t:Date.now(),save}));
+function parseSaveText(txt){txt=String(txt||"").trim();if(!txt)throw new Error("Cole o código ou escolha um arquivo.");let o;
+ try{o=txt.indexOf("XADREZ1:")===0?JSON.parse(b64d(txt.slice(8).replace(/\s+/g,""))):JSON.parse(txt)}catch(e){throw new Error("Esse código não é válido. Copie o código inteiro de novo.")}
+ const sv=o&&o.save?o.save:o;if(!sv||typeof sv!=="object"||!Array.isArray(sv.disc)||!Array.isArray(sv.ach))throw new Error("Esse código não parece ser de um progresso do jogo.");return sv}
+function mergeSave(a,b){if(Array.isArray(a)&&Array.isArray(b)){const r=[...a];for(const x of b)if(!r.some(y=>JSON.stringify(y)===JSON.stringify(x)))r.push(x);return r}
+ if(typeof a==="number"&&typeof b==="number")return Math.max(a,b);if(typeof a==="boolean"&&typeof b==="boolean")return a||b;
+ if(a&&b&&typeof a==="object"&&typeof b==="object"&&!Array.isArray(a)&&!Array.isArray(b)){const r={...a};for(const k in b)r[k]=k in a?mergeSave(a[k],b[k]):b[k];return r}
+ return b===undefined||b===""?a:b}
+function applySave(ns,mode){const base={xp:0,disc:[],ach:[],daily:"",sound:true};const nv=mode==="merge"?mergeSave(JSON.parse(JSON.stringify(save)),ns):Object.assign(base,ns);
+ for(const k of Object.keys(save))delete save[k];Object.assign(save,nv);save.m=save.m||{cap:0,wins:0,spec:0};save.unl=save.unl||[];save.sec=save.sec||[];save.mast=save.mast||{};store()}
+const saveInfo=sv=>`vitórias ${(sv.m&&sv.m.wins)||0} · nível ${Math.floor((sv.xp||0)/100)+1} · peças desbloqueadas ${Object.keys(SECRET).filter(t=>(sv.disc||[]).includes(t)).length}/${Object.keys(SECRET).length} · conquistas ${(sv.ach||[]).length}`;
+el("prog").onclick=()=>{
+ el("book").innerHTML=`<div class="chtab"><h3>💾 Progresso</h3><p>Seu progresso é salvo automaticamente <b>neste aparelho e neste navegador</b>: ${saveInfo(save)}.</p>
+ <p>Se você trocar de celular, limpar os dados do navegador ou jogar em outro lugar, o progresso não vai junto. Por isso, guarde uma cópia:</p>
+ <h3>Salvar</h3><div id="pgs"></div><p><textarea id="pgout" readonly rows="3" style="width:92%;max-width:420px;font:12px monospace;border-radius:8px;padding:6px"></textarea></p>
+ <h3>Carregar</h3><p><textarea id="pgin" rows="3" placeholder="Cole aqui o código do progresso" style="width:92%;max-width:420px;font:12px monospace;border-radius:8px;padding:6px"></textarea></p>
+ <div id="pgl"></div><p><input type="file" id="pgf" accept=".txt,.json,text/plain,application/json"></p><p id="pgmsg" style="min-height:1.4em"></p><div id="pgc"></div></div>`;
+ const msg=t=>{el("pgmsg").textContent=t};
+ const code=saveCode();el("pgout").value=code;
+ olBtn(el("pgs"),"Copiar código",()=>{const done=()=>msg("Código copiado! Guarde em um lugar seguro (notas, mensagem para você mesmo).");
+  try{navigator.clipboard.writeText(code).then(done).catch(()=>{el("pgout").select();document.execCommand("copy");done()})}catch(e){el("pgout").select();try{document.execCommand("copy")}catch(x){}done()}});
+ olBtn(el("pgs"),"Baixar arquivo",()=>{try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([code],{type:"text/plain"}));a.download="xadrez-progresso.txt";document.body.appendChild(a);a.click();a.remove();msg("Arquivo baixado: xadrez-progresso.txt")}catch(e){msg("Não consegui baixar. Use Copiar código.")}});
+ const load=txt=>{let sv;try{sv=parseSaveText(txt)}catch(e){msg(e.message);return}
+  msg("Progresso encontrado: "+saveInfo(sv)+".");const c=el("pgc");c.innerHTML="";
+  olBtn(c,"Juntar com o meu (recomendado)",()=>{applySave(sv,"merge");msg("Pronto! Progressos juntados. Recarregando...");setTimeout(reloadPage,700)});
+  olBtn(c,"Substituir o meu",()=>{applySave(sv,"replace");msg("Pronto! Progresso carregado. Recarregando...");setTimeout(reloadPage,700)});
+  olBtn(c,"Cancelar",()=>{c.innerHTML="";msg("")})};
+ olBtn(el("pgl"),"Carregar código",()=>load(el("pgin").value));
+ el("pgf").onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{el("pgin").value=String(r.result||"");load(r.result)};r.readAsText(f)};
+ page("book","prog");reveal()};
 function chessSwap(){if(ONL)return;const c=save.chess||{};for(const s of["w","b"]){const row=b[s==="w"?7:0];
  if(save.chessU&&(s==="w"?c.on:c.bot)){let x=3;if(!row[x]||row[x].t==="K")x=row.findIndex(q=>q&&q.t==="Q");if(x>=0)row[x]={t:"5",s,fm:0,cc:0}}
  if(save.op6&&(s==="w"?c.six:c.sixBot)){const x=5;if(row[x]&&row[x].t!=="K")row[x]={t:"8",s,fm:0,cc:0,ln:[]}}
@@ -933,7 +980,7 @@ el("chess").onclick=()=>{const c=save.chess=save.chess||{on:0,bot:0};c.six=c.six
  h+='<p>Vale nos Mundos 1 a 6 (no Mundo 3 você também escolhe na categoria própria do draft). O bot não usa os botões das habilidades.</p></div>';
  el("book").innerHTML=h;page("book","chess");reveal();
  const bind=(id,k)=>{const e=el(id);if(e)e.onchange=ev=>{c[k]=ev.target.checked?1:0;store()}};bind("chOn","on");bind("chBot","bot");bind("sxOn","six");bind("sxBot","sixBot");bind("alOn","all");bind("alBot","allBot");bind("kgOn","king");bind("kgBot","kingBot")};
-document.head.insertAdjacentHTML('beforeend','<style>.aw-Z{--au:#ffd23f}.chaura.king{background:conic-gradient(from 0deg,#ffd23f,#fff,#7a1fff,#ff2bd6,#ffd23f)}.chaura.king~.chw .chp{background:#fff3b0;box-shadow:0 0 6px #7a1fff,0 0 12px #ffd23f}h2.king{background:linear-gradient(90deg,#ffd23f,#fff,#ff2bd6,#ffd23f)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important}.aw-0{--au:#2be3ff}.chaura.all{background:conic-gradient(from 0deg,#2be3ff,#e8ffff,#3a8f9f,#7fffd4,#2be3ff)}.chaura.all.rage{background:conic-gradient(from 0deg,#ff3b3b,#ffe27a,#7a0000,#ff7a1a,#ff3b3b)}.chaura.all~.chw .chp{background:#e8ffff;box-shadow:0 0 6px #2be3ff,0 0 12px #fff}.chaura.all.rage~.chw .chp{background:#ffe27a;box-shadow:0 0 6px #ff3b3b,0 0 12px #ffd23f}h2.all{background:linear-gradient(90deg,#2be3ff,#e8ffff,#2be3ff)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important}.aw-8{--au:#ff3b3b}.chaura.six{background:conic-gradient(from 0deg,#ff3b3b,#ffd23f,#7a0000,#ff7a1a,#ff3b3b)}.chaura.six~.chw .chp{background:#ffe9a0;box-shadow:0 0 6px #ff3b3b,0 0 12px #ffd23f}h2.six{background:linear-gradient(90deg,#ff3b3b,#ffd23f,#ff3b3b)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important}.aw-5{--au:#ff2bd6}.chaura{position:absolute;inset:-14%;border-radius:50%;pointer-events:none;z-index:0;background:conic-gradient(from 0deg,#ff2bd6,#7a2bff,#2be3ff,#ffd23f,#ff2bd6);filter:blur(9px);opacity:.5;animation:chspin 3.2s linear infinite}.chaura.f1{opacity:.65;inset:-20%}.chaura.f2{opacity:.8;inset:-28%;animation-duration:2.2s}.chaura.f3{opacity:.95;inset:-38%;animation-duration:1.4s}@keyframes chspin{to{transform:rotate(360deg)}}.chw{position:absolute;inset:0;pointer-events:none;z-index:7;animation:chspin var(--d) linear infinite;animation-delay:calc(var(--o)*-1s)}.chp{position:absolute;left:50%;top:2%;width:7%;height:7%;margin-left:-3.5%;border-radius:50%;background:#fff;box-shadow:0 0 6px #ff2bd6,0 0 12px #2be3ff}.chs{position:absolute;bottom:8%;width:4%;height:4%;border-radius:50%;background:#ffd23f;box-shadow:0 0 6px #fff;pointer-events:none;z-index:7;animation:chrise var(--t) ease-in infinite;animation-delay:calc(var(--o)*-1s)}@keyframes chrise{0%{transform:translateY(0);opacity:0}15%{opacity:1}100%{transform:translateY(-1100%);opacity:0}}.chban{position:fixed;left:0;right:0;top:36%;text-align:center;font:900 clamp(22px,7vw,46px)/1.1 Georgia,serif;letter-spacing:.1em;color:#fff;text-shadow:0 0 12px #ff2bd6,0 0 28px #7a2bff,0 0 48px #2be3ff;z-index:99;pointer-events:none;animation:chban 2.5s ease-out forwards}@keyframes chban{0%{opacity:0;transform:scale(.4)}15%{opacity:1;transform:scale(1.15)}80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.4)}}.chtab{text-align:center}.chhero h2{margin:6px 0 0;font:900 clamp(26px,8vw,42px) Georgia,serif;letter-spacing:.18em;background:linear-gradient(90deg,#ff2bd6,#2be3ff,#ffd23f,#ff2bd6);-webkit-background-clip:text;background-clip:text;color:transparent}.chsub{margin:4px 0 12px;opacity:.85}.chh{position:relative;width:min(62vw,240px);aspect-ratio:1;margin:18px auto 6px}.chh .pc{position:absolute;inset:5%;width:90%;height:90%;z-index:3}.chh.sm{width:84px;float:left;margin:6px 12px 0 0}.chtg{display:grid;gap:8px;margin:12px auto;max-width:420px;text-align:left}.chtg label{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid #ff2bd666;border-radius:10px;background:#1a0a2acc}.chtab ul{list-style:none;padding:0;text-align:left}.chfm li{overflow:hidden}.chpw li{margin:6px 0}#chess{color:#ffe6ff;text-shadow:0 0 8px #ff2bd6,0 0 18px #7a2bff;animation:chglow 2.2s ease-in-out infinite alternate}@keyframes chglow{from{filter:brightness(1) drop-shadow(0 0 4px #7a2bff)}to{filter:brightness(1.25) drop-shadow(0 0 12px #ff2bd6)}}#board.flip{rotate:180deg}#board.flip .sq{rotate:180deg}#flip{background:#4a6fa5}</style>');
+document.head.insertAdjacentHTML('beforeend','<style>#ring{z-index:30}#olhint{margin:6px auto;max-width:340px;color:#ffd23f;font-size:14px}.aw-Z{--au:#ffd23f}.chaura.king{background:conic-gradient(from 0deg,#ffd23f,#fff,#7a1fff,#ff2bd6,#ffd23f)}.chaura.king~.chw .chp{background:#fff3b0;box-shadow:0 0 6px #7a1fff,0 0 12px #ffd23f}h2.king{background:linear-gradient(90deg,#ffd23f,#fff,#ff2bd6,#ffd23f)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important}.aw-0{--au:#2be3ff}.chaura.all{background:conic-gradient(from 0deg,#2be3ff,#e8ffff,#3a8f9f,#7fffd4,#2be3ff)}.chaura.all.rage{background:conic-gradient(from 0deg,#ff3b3b,#ffe27a,#7a0000,#ff7a1a,#ff3b3b)}.chaura.all~.chw .chp{background:#e8ffff;box-shadow:0 0 6px #2be3ff,0 0 12px #fff}.chaura.all.rage~.chw .chp{background:#ffe27a;box-shadow:0 0 6px #ff3b3b,0 0 12px #ffd23f}h2.all{background:linear-gradient(90deg,#2be3ff,#e8ffff,#2be3ff)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important}.aw-8{--au:#ff3b3b}.chaura.six{background:conic-gradient(from 0deg,#ff3b3b,#ffd23f,#7a0000,#ff7a1a,#ff3b3b)}.chaura.six~.chw .chp{background:#ffe9a0;box-shadow:0 0 6px #ff3b3b,0 0 12px #ffd23f}h2.six{background:linear-gradient(90deg,#ff3b3b,#ffd23f,#ff3b3b)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important}.aw-5{--au:#ff2bd6}.chaura{position:absolute;inset:-14%;border-radius:50%;pointer-events:none;z-index:0;background:conic-gradient(from 0deg,#ff2bd6,#7a2bff,#2be3ff,#ffd23f,#ff2bd6);filter:blur(9px);opacity:.5;animation:chspin 3.2s linear infinite}.chaura.f1{opacity:.65;inset:-20%}.chaura.f2{opacity:.8;inset:-28%;animation-duration:2.2s}.chaura.f3{opacity:.95;inset:-38%;animation-duration:1.4s}@keyframes chspin{to{transform:rotate(360deg)}}.chw{position:absolute;inset:0;pointer-events:none;z-index:7;animation:chspin var(--d) linear infinite;animation-delay:calc(var(--o)*-1s)}.chp{position:absolute;left:50%;top:2%;width:7%;height:7%;margin-left:-3.5%;border-radius:50%;background:#fff;box-shadow:0 0 6px #ff2bd6,0 0 12px #2be3ff}.chs{position:absolute;bottom:8%;width:4%;height:4%;border-radius:50%;background:#ffd23f;box-shadow:0 0 6px #fff;pointer-events:none;z-index:7;animation:chrise var(--t) ease-in infinite;animation-delay:calc(var(--o)*-1s)}@keyframes chrise{0%{transform:translateY(0);opacity:0}15%{opacity:1}100%{transform:translateY(-1100%);opacity:0}}.chban{position:fixed;left:0;right:0;top:36%;text-align:center;font:900 clamp(22px,7vw,46px)/1.1 Georgia,serif;letter-spacing:.1em;color:#fff;text-shadow:0 0 12px #ff2bd6,0 0 28px #7a2bff,0 0 48px #2be3ff;z-index:99;pointer-events:none;animation:chban 2.5s ease-out forwards}@keyframes chban{0%{opacity:0;transform:scale(.4)}15%{opacity:1;transform:scale(1.15)}80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.4)}}.chtab{text-align:center}.chhero h2{margin:6px 0 0;font:900 clamp(26px,8vw,42px) Georgia,serif;letter-spacing:.18em;background:linear-gradient(90deg,#ff2bd6,#2be3ff,#ffd23f,#ff2bd6);-webkit-background-clip:text;background-clip:text;color:transparent}.chsub{margin:4px 0 12px;opacity:.85}.chh{position:relative;width:min(62vw,240px);aspect-ratio:1;margin:18px auto 6px}.chh .pc{position:absolute;inset:5%;width:90%;height:90%;z-index:3}.chh.sm{width:84px;float:left;margin:6px 12px 0 0}.chtg{display:grid;gap:8px;margin:12px auto;max-width:420px;text-align:left}.chtg label{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid #ff2bd666;border-radius:10px;background:#1a0a2acc}.chtab ul{list-style:none;padding:0;text-align:left}.chfm li{overflow:hidden}.chpw li{margin:6px 0}#chess{color:#ffe6ff;text-shadow:0 0 8px #ff2bd6,0 0 18px #7a2bff;animation:chglow 2.2s ease-in-out infinite alternate}@keyframes chglow{from{filter:brightness(1) drop-shadow(0 0 4px #7a2bff)}to{filter:brightness(1.25) drop-shadow(0 0 12px #ff2bd6)}}#board.flip{rotate:180deg}#board.flip .sq{rotate:180deg}#flip{background:#4a6fa5}</style>');
 {const st=document.createElement("style");st.textContent='#xpb{position:fixed;top:6px;left:50%;transform:translateX(-50%);width:min(96vw,540px);z-index:12;background:linear-gradient(#1b1a1d,#0e0d10);border:2px solid #7d716b;border-radius:10px;box-shadow:0 0 0 2px #0008,0 4px 14px #000a,inset 0 0 8px #000;color:#d9d0c8;font-family:Georgia,"Times New Roman",serif;padding:4px 8px}#xpb .xr{display:flex;align-items:center;gap:8px;padding:3px 0}#xpb .xl{flex:none;display:flex;align-items:center;gap:4px;background:#121114;border:2px solid #7d716b;border-radius:50%/40%;padding:2px 10px}#xpb .xl .pc{width:34px;height:34px;position:static;inset:auto}#xpb .xr:not(.big) .xl .pc{width:24px;height:24px}#xpb .xl b{font-size:16px;white-space:nowrap}#xpb .xt{flex:1;height:16px;background:#111;border:2px solid #3a3436;border-radius:3px;box-shadow:inset 0 0 6px #000}#xpb .xf{height:100%;background:linear-gradient(#b52a2a,#6e1313);box-shadow:inset 0 0 6px #ff6a6a55;transition:width .4s}#xpb .xn{flex:none;font-size:12px;text-align:right;min-width:96px}#xpb button{display:block;margin:2px auto 0;background:none;border:1px solid #7d716b;color:#d9d0c8;font:12px Georgia,serif;border-radius:6px;padding:1px 10px}#xpb .xs{max-height:42vh;overflow:auto;border-top:1px solid #4a4244;margin-top:4px}';document.head.appendChild(st)}
 function xpTable3(){
   let d=el("xpb");if(!d){d=document.createElement("div");d.id="xpb";document.body.appendChild(d)}
@@ -1393,7 +1440,7 @@ function choose(w){
 const CL={K:"anda 1 casa em qualquer direção. Se levar xeque-mate, você perde. Pode fazer o roque com a Torre.",Q:"anda quantas casas quiser, reto ou na diagonal.",R:"anda quantas casas quiser em linha reta.",B:"anda quantas casas quiser na diagonal.",N:"anda em L e pula outras peças.",P:"anda 1 casa para a frente (2 no primeiro lance) e captura na diagonal. No fim do tabuleiro é promovido, com 1 chance em 5 de poder virar Bruxa."};
 function page(id,btn){syncChess();
   el("worlds").hidden=id!=="worlds";el("book").hidden=id!=="book";el("draft").hidden=true;el("panel").className=id?"open":"";
-  ["play","col","mis","mast","skin","chess"].forEach(i=>el(i).className=i===(btn||"play")?"on":"");setWorldArt(0);upW5();upW6();
+  ["play","col","mis","mast","skin","chess","prog"].forEach(i=>el(i).className=i===(btn||"play")?"on":"");setWorldArt(0);upW5();upW6();
 }
 const reveal=()=>el("panel").scrollIntoView?.({behavior:"smooth",block:"nearest"});
 const CYOV=`<path style="fill:#2b3440;stroke:#c9d3de;stroke-width:1.6" d="M24.5 47L43 27L46 14L52 21L50 33L38 44L29 54Z"/><path style="fill:none;stroke:#ff2a2a;stroke-width:1.4;opacity:.85" d="M31 47L40 38"/><circle style="fill:#101418;stroke:#c9d3de;stroke-width:1.2" cx="44" cy="33" r="5.2"/><circle class="cy-eye" cx="44" cy="33" r="3.3"/><circle style="fill:#fff;stroke:none" cx="42.8" cy="31.8" r=".9"/><path style="fill:none;stroke:#2b3440;stroke-width:2" d="M56 30Q68 36 69 52M52 44H67M54 52H69"/><path style="fill:none;stroke:#ff2a2a;stroke-width:1.3" d="M58 36H63V43H68"/><circle style="fill:#ff2a2a;stroke:none" cx="68" cy="43" r="1.6"/><circle style="fill:#2b3440;stroke:none" cx="60" cy="40" r="1.5"/><circle style="fill:#2b3440;stroke:none" cx="64" cy="48" r="1.5"/><rect style="fill:#2b3440;stroke:#c9d3de;stroke-width:1.4" x="48" y="61" width="23" height="9" rx="2"/><circle class="cy-eye" cx="67" cy="65.5" r="2.3"/><path style="fill:none;stroke:#c9d3de;stroke-width:1.2" d="M52 65.5H60"/>`;
